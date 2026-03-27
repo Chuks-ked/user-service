@@ -1,0 +1,18 @@
+# Binaries
+/bin/
+user-service
+
+# Test and coverage output
+*.test
+coverage.out
+coverage.html
+
+# Local environment. This service holds a JWT signing secret, so a leaked
+# .env is not just a config leak — it lets anybody mint valid tokens.
+.env
+.env.local
+
+# Editor / OS noise
+.DS_Store
+.idea/
+.vscode/
