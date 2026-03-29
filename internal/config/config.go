@@ -25,7 +25,27 @@ type Config struct {
 	// setting people forget to configure.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
 
-	DB Database `envPrefix:"DB_"`
+	DB  Database `envPrefix:"DB_"`
+	JWT JWT      `envPrefix:"JWT_"`
+}
+
+// JWT holds the signing configuration for access tokens.
+type JWT struct {
+	// No default, and required: a signing secret that falls back to something
+	// baked into the binary is the same as having no signing at all, because
+	// anybody with the source can mint valid tokens.
+	Secret string `env:"SECRET,required,notEmpty"`
+
+	// Short by default. An access token cannot be revoked before it expires,
+	// so its lifetime is the window an attacker keeps a stolen one.
+	ExpiryMinutes int `env:"EXPIRY_MINUTES" envDefault:"60"`
+
+	Issuer string `env:"ISSUER" envDefault:"user-service"`
+}
+
+// Expiry is the access token lifetime as a duration.
+func (j JWT) Expiry() time.Duration {
+	return time.Duration(j.ExpiryMinutes) * time.Minute
 }
 
 // Database holds everything needed to reach PostgreSQL.
