@@ -6,6 +6,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"time"
 
 	"github.com/caarlos0/env/v11"
@@ -23,6 +24,38 @@ type Config struct {
 	// somebody says otherwise fails closed, which is the right direction for a
 	// setting people forget to configure.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
+
+	DB Database `envPrefix:"DB_"`
+}
+
+// Database holds everything needed to reach PostgreSQL.
+type Database struct {
+	Host     string `env:"HOST" envDefault:"localhost"`
+	Port     int    `env:"PORT" envDefault:"5432"`
+	User     string `env:"USER,required,notEmpty"`
+	Password string `env:"PASSWORD,required,notEmpty"`
+	Name     string `env:"NAME,required,notEmpty"`
+	SSLMode  string `env:"SSLMODE" envDefault:"disable"`
+
+	MaxConns        int32         `env:"MAX_CONNS" envDefault:"10"`
+	MinConns        int32         `env:"MIN_CONNS" envDefault:"2"`
+	MaxConnLifetime time.Duration `env:"MAX_CONN_LIFETIME" envDefault:"1h"`
+}
+
+// DSN builds a PostgreSQL connection string. The password is escaped rather
+// than interpolated so that special characters cannot corrupt the URL.
+func (d Database) DSN() string {
+	u := url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(d.User, d.Password),
+		Host:   fmt.Sprintf("%s:%d", d.Host, d.Port),
+		Path:   d.Name,
+	}
+	q := u.Query()
+	q.Set("sslmode", d.SSLMode)
+	u.RawQuery = q.Encode()
+
+	return u.String()
 }
 
 // IsDevelopment reports whether the process is running in a development
