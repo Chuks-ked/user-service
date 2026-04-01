@@ -55,3 +55,25 @@ type LoginInput struct {
 	Email    string
 	Password string
 }
+
+// UpdateProfileInput describes a partial update to a profile. Every field is a
+// pointer so that "set this to empty" is distinguishable from "leave it alone".
+//
+// Email is deliberately absent. Changing the address someone signs in with is
+// an account recovery problem, not a profile edit: doing it without proving
+// control of the new inbox turns a hijacked session into a permanent takeover.
+type UpdateProfileInput struct {
+	FirstName *string
+	LastName  *string
+	Phone     *string
+}
+
+// ChangePasswordInput carries both passwords.
+//
+// The current password is required even though the caller is already
+// authenticated. A stolen access token should not be enough to lock the real
+// owner out of their own account.
+type ChangePasswordInput struct {
+	CurrentPassword string
+	NewPassword     string
+}
