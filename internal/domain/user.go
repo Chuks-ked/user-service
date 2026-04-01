@@ -36,3 +36,22 @@ type User struct {
 // IsDeleted reports whether the account has been soft deleted. Rows stay in
 // the table so that orders referencing the user keep resolving.
 func (u User) IsDeleted() bool { return u.DeletedAt != nil }
+
+// RegisterInput carries everything needed to create an account.
+//
+// Password is the plaintext, and this is the only input type that carries one.
+// It exists for exactly as long as it takes to hash: nothing stores it,
+// returns it or logs it.
+type RegisterInput struct {
+	Email     string
+	Password  string
+	FirstName string
+	LastName  string
+	Phone     *string
+}
+
+// LoginInput carries a credential pair to be verified.
+type LoginInput struct {
+	Email    string
+	Password string
+}
