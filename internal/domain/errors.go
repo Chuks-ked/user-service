@@ -83,3 +83,80 @@ func (e *Error) WithMessage(format string, args ...any) *Error {
 
 	return &clone
 }
+
+// Sentinel errors for every condition the domain can report. Callers match on
+// these with errors.Is instead of inspecting strings.
+var (
+	ErrUserNotFound = &Error{
+		Code:    "USER_NOT_FOUND",
+		Message: "User with given ID was not found",
+		Kind:    KindNotFound,
+	}
+
+	ErrEmailAlreadyExists = &Error{
+		Code:    "EMAIL_ALREADY_EXISTS",
+		Message: "An account with that email already exists",
+		Kind:    KindConflict,
+	}
+
+	// ErrInvalidCredentials is returned for a wrong password AND for an
+	// address that was never registered.
+	//
+	// One error for both is the point. Distinguishing them turns the login
+	// endpoint into an oracle for which addresses hold accounts, which is the
+	// first step of a credential stuffing run and a privacy leak in its own
+	// right — "is this person on this site" is sometimes the sensitive part.
+	ErrInvalidCredentials = &Error{
+		Code:    "INVALID_CREDENTIALS",
+		Message: "Email or password is incorrect",
+		Kind:    KindUnauthenticated,
+	}
+
+	ErrInvalidToken = &Error{
+		Code:    "INVALID_TOKEN",
+		Message: "The access token is missing, malformed or expired",
+		Kind:    KindUnauthenticated,
+	}
+
+	ErrAccountInactive = &Error{
+		Code:    "ACCOUNT_INACTIVE",
+		Message: "This account has been deactivated",
+		Kind:    KindForbidden,
+	}
+
+	ErrIncorrectPassword = &Error{
+		Code:    "INCORRECT_PASSWORD",
+		Message: "The current password is incorrect",
+		Kind:    KindUnauthenticated,
+	}
+
+	ErrPasswordUnchanged = &Error{
+		Code:    "PASSWORD_UNCHANGED",
+		Message: "The new password must differ from the current one",
+		Kind:    KindValidation,
+	}
+
+	ErrWeakPassword = &Error{
+		Code:    "WEAK_PASSWORD",
+		Message: "The password does not meet the minimum requirements",
+		Kind:    KindValidation,
+	}
+
+	ErrInvalidEmail = &Error{
+		Code:    "INVALID_EMAIL",
+		Message: "That does not look like a valid email address",
+		Kind:    KindValidation,
+	}
+
+	ErrValidation = &Error{
+		Code:    "VALIDATION_ERROR",
+		Message: "One or more fields are invalid",
+		Kind:    KindValidation,
+	}
+
+	ErrInternal = &Error{
+		Code:    "INTERNAL_ERROR",
+		Message: "An unexpected error occurred",
+		Kind:    KindInternal,
+	}
+)
