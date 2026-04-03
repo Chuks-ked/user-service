@@ -160,3 +160,22 @@ var (
 		Kind:    KindInternal,
 	}
 )
+
+// AsError extracts a domain error from an error chain.
+//
+// Anything that is not a domain error is reported as an internal error. That
+// default is what stops a bcrypt failure, a pgx error or a JWT parse error
+// reaching a client verbatim — those messages carry table names, constraint
+// names and sometimes enough detail to fingerprint the signing setup.
+func AsError(err error) *Error {
+	if err == nil {
+		return nil
+	}
+
+	var domainErr *Error
+	if errors.As(err, &domainErr) {
+		return domainErr
+	}
+
+	return ErrInternal.Wrap(err)
+}
