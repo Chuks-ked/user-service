@@ -13,8 +13,12 @@ import (
 
 // User is the central entity of the service.
 type User struct {
-	ID    uuid.UUID
-	Email string
+	ID uuid.UUID
+
+	// Email is the normalised form, never whatever the user typed. Storing the
+	// value object rather than a string means a caller cannot accidentally
+	// persist unnormalised input and create an account nobody can sign in to.
+	Email Email
 
 	// PasswordHash is a bcrypt digest and never the password itself.
 	//
@@ -43,6 +47,8 @@ func (u User) IsDeleted() bool { return u.DeletedAt != nil }
 // It exists for exactly as long as it takes to hash: nothing stores it,
 // returns it or logs it.
 type RegisterInput struct {
+	// Email is raw input straight off the wire. The application layer runs it
+	// through NewEmail before it goes anywhere near storage.
 	Email     string
 	Password  string
 	FirstName string
