@@ -6,6 +6,7 @@
 package domain
 
 import (
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -40,6 +41,29 @@ type User struct {
 // IsDeleted reports whether the account has been soft deleted. Rows stay in
 // the table so that orders referencing the user keep resolving.
 func (u User) IsDeleted() bool { return u.DeletedAt != nil }
+
+// FullName is the user's display name.
+func (u User) FullName() string {
+	return strings.TrimSpace(u.FirstName + " " + u.LastName)
+}
+
+// AuthorizeSession reports whether a verified user may actually be issued a
+// session.
+//
+// This must be called only after the password has been checked, and the
+// ordering is the whole point. Refusing a deactivated account before
+// verifying the password would tell an anonymous caller that the address is
+// registered — the same enumeration leak that ErrInvalidCredentials exists to
+// close. Checking afterwards means only somebody who already proved they own
+// the account learns why they cannot sign in, which is information they are
+// entitled to and which saves a support ticket.
+func (u User) AuthorizeSession() error {
+	if !u.IsActive {
+		return ErrAccountInactive
+	}
+
+	return nil
+}
 
 // RegisterInput carries everything needed to create an account.
 //
