@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -96,6 +97,84 @@ func TestLoadRejectsUnparseableValues(t *testing.T) {
 
 	_, err := config.Load()
 	require.Error(t, err)
+}
+
+func TestJWTValidateRejectsWeakSecrets(t *testing.T) {
+	const strong = "a-sufficiently-long-test-signing-secret"
+
+	tests := []struct {
+		name             string
+		jwt              config.JWT
+		allowPlaceholder bool
+		wantErr          string
+	}{
+		{
+			name:    "far too short",
+			jwt:     config.JWT{Secret: "hunter2", ExpiryMinutes: 60},
+			wantErr: "at least 32 bytes",
+		},
+		{
+			// Boundary: 31 bytes fails, 32 passes.
+			name:    "one byte under the minimum",
+			jwt:     config.JWT{Secret: strings.Repeat("k", 31), ExpiryMinutes: 60},
+			wantErr: "at least 32 bytes",
+		},
+		{
+			name:    "zero expiry",
+			jwt:     config.JWT{Secret: strong, ExpiryMinutes: 0},
+			wantErr: "must be positive",
+		},
+		{
+			name:    "negative expiry",
+			jwt:     config.JWT{Secret: strong, ExpiryMinutes: -5},
+			wantErr: "must be positive",
+		},
+		{
+			name:    "expiry beyond a day",
+			jwt:     config.JWT{Secret: strong, ExpiryMinutes: 60 * 24 * 7},
+			wantErr: "at most 1440",
+		},
+		{
+			name:             "placeholder outside development",
+			jwt:              config.JWT{Secret: "change-me-this-is-not-a-real-secret-at-all", ExpiryMinutes: 60},
+			allowPlaceholder: false,
+			wantErr:          "example value",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.jwt.Validate(tt.allowPlaceholder)
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+		})
+	}
+}
+
+func TestJWTValidateAcceptsGoodConfiguration(t *testing.T) {
+	// Exactly at the minimum length.
+	require.NoError(t, config.JWT{
+		Secret: strings.Repeat("k", 32), ExpiryMinutes: 60,
+	}.Validate(false))
+
+	// The example secret is tolerated in development so the quickstart runs.
+	require.NoError(t, config.JWT{
+		Secret: "change-me-this-is-not-a-real-secret-at-all", ExpiryMinutes: 60,
+	}.Validate(true))
+}
+
+func TestLoadRejectsAPlaceholderSecretInProduction(t *testing.T) {
+	setRequired(t)
+	t.Setenv("APP_ENV", "production")
+	t.Setenv("JWT_SECRET", "super-secret-key-change-me-in-production")
+
+	_, err := config.Load()
+
+	// This is the exact value suggested in the plan document, which is
+	// precisely why it must not survive a production boot.
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "example value")
 }
 
 func TestDatabaseDSN(t *testing.T) {
