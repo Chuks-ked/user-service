@@ -7,6 +7,7 @@ package config
 import (
 	"fmt"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/caarlos0/env/v11"
@@ -46,6 +47,60 @@ type JWT struct {
 // Expiry is the access token lifetime as a duration.
 func (j JWT) Expiry() time.Duration {
 	return time.Duration(j.ExpiryMinutes) * time.Minute
+}
+
+// MinJWTSecretLength is the shortest signing key that will be accepted.
+//
+// HMAC-SHA256 keys shorter than the 32-byte hash output add no security, and a
+// short one is brute-forceable offline: an attacker only needs one token this
+// service issued, and cracking the key lets them mint tokens for any account
+// forever. RFC 7518 requires at least this length for HS256.
+const MinJWTSecretLength = 32
+
+// MaxJWTExpiryMinutes caps the token lifetime at 24 hours. Access tokens
+// cannot be revoked before they expire, so the lifetime is exactly how long a
+// stolen one keeps working.
+const MaxJWTExpiryMinutes = 24 * 60
+
+// placeholderMarkers are fragments that appear in example secrets. A key
+// copied out of a README is public by definition.
+var placeholderMarkers = []string{"change-me", "changeme", "your-secret", "super-secret", "example", "placeholder"}
+
+// Validate checks the signing configuration.
+//
+// allowPlaceholder is true only in development, where the example secret from
+// .env.example must keep working — otherwise nobody could run the quickstart.
+// Outside development it is refused, because the single most common way a JWT
+// service is compromised is shipping with the secret from its own README.
+func (j JWT) Validate(allowPlaceholder bool) error {
+	if len(j.Secret) < MinJWTSecretLength {
+		return fmt.Errorf(
+			"JWT_SECRET must be at least %d bytes, got %d; generate one with: openssl rand -base64 48",
+			MinJWTSecretLength, len(j.Secret))
+	}
+
+	if j.ExpiryMinutes <= 0 {
+		return fmt.Errorf("JWT_EXPIRY_MINUTES must be positive, got %d", j.ExpiryMinutes)
+	}
+
+	if j.ExpiryMinutes > MaxJWTExpiryMinutes {
+		return fmt.Errorf(
+			"JWT_EXPIRY_MINUTES must be at most %d (24 hours), got %d",
+			MaxJWTExpiryMinutes, j.ExpiryMinutes)
+	}
+
+	if !allowPlaceholder {
+		lowered := strings.ToLower(j.Secret)
+		for _, marker := range placeholderMarkers {
+			if strings.Contains(lowered, marker) {
+				return fmt.Errorf(
+					"JWT_SECRET looks like an example value (contains %q); generate a real one with: openssl rand -base64 48",
+					marker)
+			}
+		}
+	}
+
+	return nil
 }
 
 // Database holds everything needed to reach PostgreSQL.
@@ -94,6 +149,13 @@ func Load() (Config, error) {
 	var cfg Config
 	if err := env.Parse(&cfg); err != nil {
 		return Config{}, fmt.Errorf("parse environment: %w", err)
+	}
+
+	// Validation happens at startup, not at first use. A service that boots
+	// happily and then fails to sign its first token has already been marked
+	// healthy and had traffic sent to it.
+	if err := cfg.JWT.Validate(cfg.IsDevelopment()); err != nil {
+		return Config{}, err
 	}
 
 	return cfg, nil
