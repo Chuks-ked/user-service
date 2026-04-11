@@ -27,6 +27,19 @@ CREATE TABLE users (
     deleted_at    TIMESTAMPTZ
 );
 
+-- Uniqueness is enforced on LOWER(email) rather than on email directly.
+--
+-- The domain already lowercases every address before it is stored, so this is
+-- belt and braces — but it is the belt that survives a future code path that
+-- forgets to normalise, and the cost is one index either way.
+--
+-- It is also partial. Only live accounts occupy an address, so somebody who
+-- deletes their account can register again with the same email later. A plain
+-- unique index would lock that address away forever, which is a strange thing
+-- to tell a returning customer. The old row keeps its own id, so historical
+-- orders still point at the account that actually placed them.
+CREATE UNIQUE INDEX idx_users_email_live ON users (LOWER(email)) WHERE deleted_at IS NULL;
+
 -- Keeping updated_at correct in a trigger rather than in application code
 -- means it stays correct for migrations, backfills and manual fixes too.
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS TRIGGER AS $$
