@@ -1,0 +1,77 @@
+version: "2"
+
+run:
+  timeout: 5m
+  # Lint the integration tests too. Code excluded from the default build is
+  # exactly the code that rots quietly.
+  build-tags:
+    - integration
+
+linters:
+  default: standard
+
+  enable:
+    # Correctness
+    - bodyclose # a response body left open leaks a connection
+    - errorlint # %v on an error breaks errors.Is/As for every caller
+    - noctx # an HTTP call without a context cannot be cancelled
+    - rowserrcheck # a missed rows.Err turns a dropped connection into a short read
+    - sqlclosecheck
+    - nilerr # returning nil after checking err != nil is almost always a bug
+
+    # This service signs tokens and hashes passwords, so the security linters
+    # earn their place here in a way they would not in a catalog service.
+    - gosec
+    - bidichk # invisible bidi runes can make code read differently than it runs
+
+    # Clarity
+    - revive
+    - misspell
+    - unconvert
+    - wastedassign
+    - nakedret
+    - nolintlint # a nolint without an explanation is just a silenced warning
+
+    # Style consistency
+    - godot
+    - whitespace
+
+  settings:
+    errcheck:
+      # Deliberately ignored writes to a response: there is nothing useful to
+      # do once the client has hung up mid-response.
+      exclude-functions:
+        - (net/http.ResponseWriter).Write
+
+    revive:
+      rules:
+        - name: exported
+          arguments:
+            - disableStutteringCheck
+        - name: unexported-return
+          disabled: true
+
+    govet:
+      enable:
+        - shadow
+
+  exclusions:
+    rules:
+      # Test files get more rope: long table-driven functions and unchecked
+      # setup calls are normal there, and require/assert already fail loudly.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - govet
+          - revive
+          - gosec
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/Chuks-ked/user-service
