@@ -14,8 +14,20 @@ import (
 
 const testPassword = "correct horse battery staple 4"
 
+// newTestHasher uses the minimum permitted cost. These tests care about
+// behaviour, not about work factor, and the production cost would add several
+// seconds to every run.
+func newTestHasher(t *testing.T) *security.BcryptHasher {
+	t.Helper()
+
+	hasher, err := security.NewBcryptHasher(security.MinBcryptCost)
+	require.NoError(t, err)
+
+	return hasher
+}
+
 func TestHashAndVerifyRoundTrip(t *testing.T) {
-	hasher := security.NewBcryptHasher()
+	hasher := newTestHasher(t)
 
 	digest, err := hasher.Hash(testPassword)
 	require.NoError(t, err)
@@ -24,7 +36,7 @@ func TestHashAndVerifyRoundTrip(t *testing.T) {
 }
 
 func TestHashDoesNotContainThePassword(t *testing.T) {
-	hasher := security.NewBcryptHasher()
+	hasher := newTestHasher(t)
 
 	digest, err := hasher.Hash(testPassword)
 	require.NoError(t, err)
@@ -37,7 +49,7 @@ func TestHashDoesNotContainThePassword(t *testing.T) {
 }
 
 func TestHashIsSaltedPerCall(t *testing.T) {
-	hasher := security.NewBcryptHasher()
+	hasher := newTestHasher(t)
 
 	first, err := hasher.Hash(testPassword)
 	require.NoError(t, err)
@@ -56,7 +68,7 @@ func TestHashIsSaltedPerCall(t *testing.T) {
 }
 
 func TestVerifyRejectsWrongPasswords(t *testing.T) {
-	hasher := security.NewBcryptHasher()
+	hasher := newTestHasher(t)
 
 	digest, err := hasher.Hash(testPassword)
 	require.NoError(t, err)
@@ -86,7 +98,7 @@ func TestVerifyRejectsWrongPasswords(t *testing.T) {
 }
 
 func TestVerifyTreatsAMalformedDigestAsInternal(t *testing.T) {
-	hasher := security.NewBcryptHasher()
+	hasher := newTestHasher(t)
 
 	tests := []struct {
 		name   string
@@ -112,7 +124,7 @@ func TestVerifyTreatsAMalformedDigestAsInternal(t *testing.T) {
 }
 
 func TestHashUsesTheExpectedCost(t *testing.T) {
-	hasher := security.NewBcryptHasher()
+	hasher := newTestHasher(t)
 
 	digest, err := hasher.Hash(testPassword)
 	require.NoError(t, err)
@@ -121,11 +133,37 @@ func TestHashUsesTheExpectedCost(t *testing.T) {
 	// later without invalidating anything already stored.
 	cost, err := bcrypt.Cost([]byte(digest))
 	require.NoError(t, err)
-	assert.Equal(t, security.DefaultBcryptCost, cost)
+	assert.Equal(t, security.MinBcryptCost, cost)
+}
+
+func TestNewBcryptHasherRejectsWeakCosts(t *testing.T) {
+	tests := []struct {
+		name string
+		cost int
+	}{
+		// bcrypt's own minimum. Under a millisecond to compute, which is no
+		// protection at all against an offline attack.
+		{name: "bcrypt minimum", cost: 4},
+		{name: "one under our floor", cost: security.MinBcryptCost - 1},
+		{name: "zero", cost: 0},
+		{name: "negative", cost: -1},
+		{name: "absurdly high", cost: 40},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := security.NewBcryptHasher(tt.cost)
+			assert.Error(t, err, "cost %d should be refused", tt.cost)
+		})
+	}
+
+	// The production default and our floor must both be acceptable.
+	_, err := security.NewBcryptHasher(security.DefaultBcryptCost)
+	assert.NoError(t, err)
 }
 
 func TestHashRejectsOverlongPasswords(t *testing.T) {
-	hasher := security.NewBcryptHasher()
+	hasher := newTestHasher(t)
 
 	// bcrypt cannot read past 72 bytes. Older versions silently truncated,
 	// which meant two different long passwords could open the same account;

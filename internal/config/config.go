@@ -26,6 +26,11 @@ type Config struct {
 	// setting people forget to configure.
 	CORSAllowedOrigins []string `env:"CORS_ALLOWED_ORIGINS" envSeparator:","`
 
+	// BcryptCost is the password hashing work factor. It is configurable so
+	// it can be raised as hardware gets faster, and lowered in tests where a
+	// quarter of a second per hash would dominate the run.
+	BcryptCost int `env:"BCRYPT_COST" envDefault:"12"`
+
 	DB  Database `envPrefix:"DB_"`
 	JWT JWT      `envPrefix:"JWT_"`
 }

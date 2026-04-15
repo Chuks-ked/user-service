@@ -27,6 +27,13 @@ import (
 // that is needed to migrate them.
 const DefaultBcryptCost = 12
 
+// MinBcryptCost is the lowest work factor this service will accept.
+//
+// bcrypt itself allows 4, which hashes in under a millisecond and is
+// effectively no protection at all. Refusing to start is better than running
+// with a cost that only looks like security.
+const MinBcryptCost = 10
+
 // Hasher turns plaintext passwords into digests and checks them again.
 //
 // The application layer depends on this interface rather than on bcrypt
@@ -44,9 +51,23 @@ type BcryptHasher struct {
 
 var _ Hasher = (*BcryptHasher)(nil)
 
-// NewBcryptHasher returns a hasher using the default cost.
-func NewBcryptHasher() *BcryptHasher {
-	return &BcryptHasher{cost: DefaultBcryptCost}
+// NewBcryptHasher returns a hasher using the given work factor.
+//
+// The cost is validated here rather than trusted, because it arrives from the
+// environment. A typo that turns 12 into 1 would otherwise silently downgrade
+// every password written from then on, and nothing would look wrong.
+func NewBcryptHasher(cost int) (*BcryptHasher, error) {
+	if cost < MinBcryptCost {
+		return nil, fmt.Errorf(
+			"bcrypt cost must be at least %d, got %d", MinBcryptCost, cost)
+	}
+
+	if cost > bcrypt.MaxCost {
+		return nil, fmt.Errorf(
+			"bcrypt cost must be at most %d, got %d", bcrypt.MaxCost, cost)
+	}
+
+	return &BcryptHasher{cost: cost}, nil
 }
 
 // Hash produces a digest for a plaintext password.
