@@ -42,11 +42,20 @@ const MinBcryptCost = 10
 type Hasher interface {
 	Hash(password string) (string, error)
 	Verify(hash, password string) error
+
+	// VerifyDummy burns the same work as Verify when there is no stored user
+	// to compare against. See the implementation for why that matters.
+	VerifyDummy(password string)
 }
+
+// dummyPassword is hashed once at construction purely to give VerifyDummy a
+// real digest to work against. It protects nothing and is not a secret.
+const dummyPassword = "timing-equalisation-placeholder-value"
 
 // BcryptHasher implements Hasher on top of golang.org/x/crypto/bcrypt.
 type BcryptHasher struct {
-	cost int
+	cost        int
+	dummyDigest []byte
 }
 
 var _ Hasher = (*BcryptHasher)(nil)
@@ -67,7 +76,14 @@ func NewBcryptHasher(cost int) (*BcryptHasher, error) {
 			"bcrypt cost must be at most %d, got %d", bcrypt.MaxCost, cost)
 	}
 
-	return &BcryptHasher{cost: cost}, nil
+	// Computed once at startup rather than per request. At cost 12 this is
+	// roughly a quarter of a second, paid during boot where nobody is waiting.
+	dummyDigest, err := bcrypt.GenerateFromPassword([]byte(dummyPassword), cost)
+	if err != nil {
+		return nil, fmt.Errorf("build dummy digest: %w", err)
+	}
+
+	return &BcryptHasher{cost: cost, dummyDigest: dummyDigest}, nil
 }
 
 // Hash produces a digest for a plaintext password.
@@ -108,4 +124,18 @@ func (h *BcryptHasher) Verify(hash, password string) error {
 	// surface as an internal error rather than as a failed login that sends
 	// somebody resetting a password that was fine all along.
 	return fmt.Errorf("compare password: %w", err)
+}
+
+// VerifyDummy performs a throwaway comparison so that a login for an address
+// with no account costs the same as one for an address with an account.
+//
+// Matching the error messages is only half of closing the enumeration hole.
+// Skipping the hash comparison when the user is not found makes that request
+// faster by two orders of magnitude — a few hundred microseconds against a
+// couple of hundred milliseconds — and anybody can measure the difference from
+// the outside. The response body says nothing; the clock says everything.
+//
+// The result is discarded on purpose: it can only ever be a mismatch.
+func (h *BcryptHasher) VerifyDummy(password string) {
+	_ = bcrypt.CompareHashAndPassword(h.dummyDigest, []byte(password))
 }

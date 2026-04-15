@@ -3,6 +3,7 @@ package security_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -172,4 +173,43 @@ func TestHashRejectsOverlongPasswords(t *testing.T) {
 	_, err := hasher.Hash(strings.Repeat("a", 73))
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "aaaa", "the password must not appear in the error")
+}
+
+func TestVerifyDummyDoesRealWork(t *testing.T) {
+	hasher := newTestHasher(t)
+
+	start := time.Now()
+	hasher.VerifyDummy("whatever the caller typed")
+	elapsed := time.Since(start)
+
+	// The threshold is deliberately far below a real bcrypt comparison, which
+	// is tens of milliseconds even at the minimum cost. It is here to catch
+	// the failure that matters: VerifyDummy quietly becoming a no-op, which
+	// would reopen the timing side channel without breaking any other test.
+	assert.Greater(t, elapsed, time.Millisecond,
+		"VerifyDummy must actually run a comparison, or login timing leaks which addresses exist")
+}
+
+func TestVerifyDummyCostsAboutTheSameAsARealMiss(t *testing.T) {
+	hasher := newTestHasher(t)
+
+	digest, err := hasher.Hash(testPassword)
+	require.NoError(t, err)
+
+	const attempt = "not the right password"
+
+	start := time.Now()
+	_ = hasher.Verify(digest, attempt)
+	realMiss := time.Since(start)
+
+	start = time.Now()
+	hasher.VerifyDummy(attempt)
+	dummyMiss := time.Since(start)
+
+	// A generous bound: this is a shared, noisy machine and the point is not
+	// to measure bcrypt precisely. It is to prove the two paths are the same
+	// order of magnitude rather than differing by a factor of a thousand.
+	ratio := float64(dummyMiss) / float64(realMiss)
+	assert.Greater(t, ratio, 0.2, "dummy verification is suspiciously fast")
+	assert.Less(t, ratio, 5.0, "dummy verification is suspiciously slow")
 }
