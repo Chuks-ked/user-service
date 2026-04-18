@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Chuks-ked/user-service/internal/config"
+	"github.com/Chuks-ked/user-service/internal/domain"
 )
 
 // TokenTypeBearer is the scheme clients put in the Authorization header.
@@ -38,6 +39,11 @@ type TokenIssuer interface {
 	Issue(userID uuid.UUID, email string) (Token, error)
 }
 
+// TokenVerifier checks tokens and extracts their claims.
+type TokenVerifier interface {
+	Verify(raw string) (Claims, error)
+}
+
 // accessClaims is the on-the-wire claim set.
 //
 // Email is a private claim; everything else is registered. Standard claims are
@@ -59,7 +65,10 @@ type JWTManager struct {
 	now func() time.Time
 }
 
-var _ TokenIssuer = (*JWTManager)(nil)
+var (
+	_ TokenIssuer   = (*JWTManager)(nil)
+	_ TokenVerifier = (*JWTManager)(nil)
+)
 
 // Option customises a JWTManager.
 type Option func(*JWTManager)
@@ -124,4 +133,34 @@ func (m *JWTManager) Issue(userID uuid.UUID, email string) (Token, error) {
 		TokenType: TokenTypeBearer,
 		ExpiresIn: int(m.expiry.Seconds()),
 	}, nil
+}
+
+// Verify checks a raw token and returns its claims.
+//
+// Every failure comes back as ErrInvalidToken regardless of cause. A caller
+// presenting a bad token has no need to know whether it expired, was signed
+// with the wrong key or was never a token at all — and telling them turns the
+// verifier into a helpful oracle for forging one.
+func (m *JWTManager) Verify(raw string) (Claims, error) {
+	var claims accessClaims
+
+	_, err := jwt.ParseWithClaims(raw, &claims, func(*jwt.Token) (any, error) {
+		return m.secret, nil
+	},
+		jwt.WithIssuer(m.issuer),
+		jwt.WithTimeFunc(m.now),
+	)
+	if err != nil {
+		return Claims{}, domain.ErrInvalidToken.Wrap(err)
+	}
+
+	// The subject is whatever was signed, which is not the same as it being a
+	// UUID. A token signed by us with a malformed subject is our bug, but it
+	// still must not reach the database as a query parameter.
+	userID, err := uuid.Parse(claims.Subject)
+	if err != nil {
+		return Claims{}, domain.ErrInvalidToken.Wrap(err)
+	}
+
+	return Claims{UserID: userID, Email: claims.Email}, nil
 }
