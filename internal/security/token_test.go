@@ -216,3 +216,41 @@ func TestVerifyRejectsANonUUIDSubject(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, domain.ErrInvalidToken)
 }
+
+func TestVerifyRejectsATokenWithNoExpiry(t *testing.T) {
+	// Signed with the real key and a valid issuer — only exp is missing.
+	// Before WithExpirationRequired this parsed cleanly and returned no error,
+	// which meant a token like this would have worked forever.
+	claims := jwt.RegisteredClaims{
+		Subject:  uuid.NewString(),
+		Issuer:   "user-service-test",
+		IssuedAt: jwt.NewNumericDate(time.Now()),
+	}
+
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(testSecret))
+	require.NoError(t, err)
+
+	_, err = newManager(t).Verify(signed)
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrInvalidToken)
+}
+
+func TestVerifyRejectsUnsignedTokens(t *testing.T) {
+	claims := jwt.RegisteredClaims{
+		Subject:   uuid.NewString(),
+		Issuer:    "user-service-test",
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
+	}
+
+	// alg=none is the classic forgery: strip the signature and tell the
+	// verifier none was needed.
+	signed, err := jwt.NewWithClaims(jwt.SigningMethodNone, claims).
+		SignedString(jwt.UnsafeAllowNoneSignatureType)
+	require.NoError(t, err)
+
+	_, err = newManager(t).Verify(signed)
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, domain.ErrInvalidToken)
+}
