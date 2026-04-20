@@ -147,6 +147,18 @@ func (m *JWTManager) Verify(raw string) (Claims, error) {
 	_, err := jwt.ParseWithClaims(raw, &claims, func(*jwt.Token) (any, error) {
 		return m.secret, nil
 	},
+		// Pin the algorithm. Without this the token itself gets to say how it
+		// should be verified, which is the root of every algorithm-confusion
+		// attack. golang-jwt already refuses "none" on its own, but relying on
+		// that is relying on a library's default rather than stating the
+		// constraint we actually require.
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+
+		// Require an expiry. Without this a token that simply omits the exp
+		// claim is valid forever — verified against a real token below, where
+		// it parsed cleanly and returned no error at all.
+		jwt.WithExpirationRequired(),
+
 		jwt.WithIssuer(m.issuer),
 		jwt.WithTimeFunc(m.now),
 	)
