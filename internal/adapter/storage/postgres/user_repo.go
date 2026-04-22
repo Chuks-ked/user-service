@@ -4,8 +4,10 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -87,4 +89,68 @@ func (r *UserRepository) Create(ctx context.Context, in domain.NewUser) (domain.
 	}
 
 	return user, nil
+}
+
+// GetByID returns the live user with the given id. Soft-deleted rows are
+// treated as absent.
+func (r *UserRepository) GetByID(ctx context.Context, id uuid.UUID) (domain.User, error) {
+	const query = `
+		SELECT ` + userColumns + `
+		FROM users
+		WHERE id = $1 AND deleted_at IS NULL`
+
+	user, err := scanUser(r.db.QueryRow(ctx, query, id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.User{}, domain.ErrUserNotFound.Wrap(err)
+		}
+
+		return domain.User{}, fmt.Errorf("select user by id: %w", err)
+	}
+
+	return user, nil
+}
+
+// GetByEmail returns the live user with the given address.
+//
+// The predicate is LOWER(email) rather than email so that it matches the
+// functional unique index. Comparing the column directly would be correct —
+// stored addresses are already lowercase — but PostgreSQL could not use the
+// index for it, turning every login into a sequential scan.
+func (r *UserRepository) GetByEmail(ctx context.Context, email domain.Email) (domain.User, error) {
+	const query = `
+		SELECT ` + userColumns + `
+		FROM users
+		WHERE LOWER(email) = $1 AND deleted_at IS NULL`
+
+	user, err := scanUser(r.db.QueryRow(ctx, query, string(email)))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Not-found rather than invalid-credentials: this is a repository
+			// and it should describe what it found. Deciding that a missing
+			// account and a wrong password look identical to the outside is
+			// the application layer's job, and it is easier to get right when
+			// it happens in exactly one place.
+			return domain.User{}, domain.ErrUserNotFound.Wrap(err)
+		}
+
+		return domain.User{}, fmt.Errorf("select user by email: %w", err)
+	}
+
+	return user, nil
+}
+
+// ExistsByEmail reports whether a live account holds the address.
+func (r *UserRepository) ExistsByEmail(ctx context.Context, email domain.Email) (bool, error) {
+	const query = `
+		SELECT EXISTS (
+			SELECT 1 FROM users WHERE LOWER(email) = $1 AND deleted_at IS NULL
+		)`
+
+	var exists bool
+	if err := r.db.QueryRow(ctx, query, string(email)).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check user exists: %w", err)
+	}
+
+	return exists, nil
 }
