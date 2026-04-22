@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -153,4 +154,98 @@ func (r *UserRepository) ExistsByEmail(ctx context.Context, email domain.Email) 
 	}
 
 	return exists, nil
+}
+
+// UpdateProfile applies a partial update to a live user.
+//
+// The SET clause is assembled at runtime so that a field the caller never
+// mentioned is not overwritten. Only column names — literals from this file —
+// are interpolated; every value still travels as a bound parameter.
+func (r *UserRepository) UpdateProfile(ctx context.Context, id uuid.UUID, in domain.UpdateProfileInput) (domain.User, error) {
+	set := make([]string, 0, 3)
+	args := make([]any, 0, 4)
+	args = append(args, id)
+
+	assign := func(column string, value any) {
+		args = append(args, value)
+		set = append(set, fmt.Sprintf("%s = $%d", column, len(args)))
+	}
+
+	if in.FirstName != nil {
+		assign("first_name", *in.FirstName)
+	}
+
+	if in.LastName != nil {
+		assign("last_name", *in.LastName)
+	}
+
+	if in.Phone != nil {
+		assign("phone", *in.Phone)
+	}
+
+	// An empty update is not an error; it simply has nothing to write.
+	if len(set) == 0 {
+		return r.GetByID(ctx, id)
+	}
+
+	query := `UPDATE users SET ` + strings.Join(set, ", ") + `
+		WHERE id = $1 AND deleted_at IS NULL
+		RETURNING ` + userColumns
+
+	user, err := scanUser(r.db.QueryRow(ctx, query, args...))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.User{}, domain.ErrUserNotFound.Wrap(err)
+		}
+
+		return domain.User{}, fmt.Errorf("update profile: %w", err)
+	}
+
+	return user, nil
+}
+
+// UpdatePasswordHash writes a new digest for a live user.
+//
+// It returns nothing but an error. The caller has no business doing anything
+// with the account afterwards, and handing back a freshly-read user would be
+// an invitation to serialise the hash by accident.
+func (r *UserRepository) UpdatePasswordHash(ctx context.Context, id uuid.UUID, hash string) error {
+	const query = `
+		UPDATE users
+		SET password_hash = $2
+		WHERE id = $1 AND deleted_at IS NULL`
+
+	tag, err := r.db.Exec(ctx, query, id, hash)
+	if err != nil {
+		return fmt.Errorf("update password hash: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return domain.ErrUserNotFound
+	}
+
+	return nil
+}
+
+// SoftDelete stamps deleted_at on a live user.
+//
+// The deleted_at IS NULL guard makes this report not-found on a second call
+// rather than silently refreshing the timestamp — and, because the unique
+// email index only covers live rows, releases the address for re-use.
+func (r *UserRepository) SoftDelete(ctx context.Context, id uuid.UUID) error {
+	const query = `
+		UPDATE users
+		SET deleted_at = NOW()
+		WHERE id = $1 AND deleted_at IS NULL`
+
+	tag, err := r.db.Exec(ctx, query, id)
+	if err != nil {
+		return fmt.Errorf("soft delete user: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return domain.ErrUserNotFound
+	}
+
+	return nil
 }
