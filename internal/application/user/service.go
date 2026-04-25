@@ -74,6 +74,57 @@ func (s *Service) Register(ctx context.Context, in domain.RegisterInput) (domain
 	})
 }
 
+// Login verifies a credential pair and issues an access token.
+//
+// Every step below is written so that the answer takes the same shape and
+// roughly the same time whether or not the address has an account. See the
+// comments inline — the ordering is the security property, not an accident of
+// how it reads.
+func (s *Service) Login(ctx context.Context, in domain.LoginInput) (domain.User, security.Token, error) {
+	email, err := domain.NewEmail(in.Email)
+	if err != nil {
+		// A malformed address cannot belong to an account, but saying "invalid
+		// email" here and "invalid credentials" for a well-formed unknown
+		// address still separates the two cases. One answer for both.
+		s.hasher.VerifyDummy(in.Password)
+
+		return domain.User{}, security.Token{}, domain.ErrInvalidCredentials
+	}
+
+	found, err := s.users.GetByEmail(ctx, email)
+	if err != nil {
+		if domain.AsError(err).Kind == domain.KindNotFound {
+			// Spend the same work as a real verification. Without this the
+			// unknown-address path returns in microseconds while the real one
+			// takes a couple of hundred milliseconds, and the difference is
+			// measurable from the far side of the internet.
+			s.hasher.VerifyDummy(in.Password)
+
+			return domain.User{}, security.Token{}, domain.ErrInvalidCredentials
+		}
+
+		return domain.User{}, security.Token{}, err
+	}
+
+	if err = s.hasher.Verify(found.PasswordHash, in.Password); err != nil {
+		return domain.User{}, security.Token{}, err
+	}
+
+	// Only now, with ownership proven, is it safe to say why a login is being
+	// refused. Checking this before the password would tell an anonymous
+	// caller that the address is registered.
+	if err = found.AuthorizeSession(); err != nil {
+		return domain.User{}, security.Token{}, err
+	}
+
+	token, err := s.tokens.Issue(found.ID, found.Email.String())
+	if err != nil {
+		return domain.User{}, security.Token{}, err
+	}
+
+	return found, token, nil
+}
+
 // normaliseOptional trims an optional string and collapses an empty result to
 // nil, so that "" and absent mean the same thing in storage.
 func normaliseOptional(value *string) *string {
