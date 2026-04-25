@@ -15,6 +15,10 @@ import (
 	"github.com/Chuks-ked/user-service/internal/domain"
 )
 
+// codeUniqueViolation is the SQLSTATE PostgreSQL raises when a unique index
+// rejects a row.
+const codeUniqueViolation = "23505"
+
 // Querier is the slice of pgx the repository actually uses. Depending on the
 // interface rather than on *pgxpool.Pool means the same code runs against a
 // pool or inside a transaction without any changes.
@@ -28,6 +32,19 @@ type Querier interface {
 type scanner interface {
 	Scan(dest ...any) error
 }
+
+// isPGCode reports whether err is a PostgreSQL server error with the given
+// SQLSTATE code.
+func isPGCode(err error, code string) bool {
+	var pgErr *pgconn.PgError
+
+	return errors.As(err, &pgErr) && pgErr.Code == code
+}
+
+// Compile-time proof that this adapter still satisfies the port. If a method
+// signature drifts, the build breaks here rather than at the call site in
+// main, where the reason would be much less obvious.
+var _ domain.UserRepository = (*UserRepository)(nil)
 
 // UserRepository is the PostgreSQL implementation of domain.UserRepository.
 type UserRepository struct {
@@ -86,6 +103,13 @@ func (r *UserRepository) Create(ctx context.Context, in domain.NewUser) (domain.
 		string(in.Email), in.PasswordHash, in.FirstName, in.LastName, in.Phone,
 	))
 	if err != nil {
+		// Rely on the unique index rather than checking for an existing row
+		// first: a SELECT-then-INSERT is a race that two simultaneous
+		// registrations can both win, and the index is not.
+		if isPGCode(err, codeUniqueViolation) {
+			return domain.User{}, domain.ErrEmailAlreadyExists.Wrap(err)
+		}
+
 		return domain.User{}, fmt.Errorf("insert user: %w", err)
 	}
 
