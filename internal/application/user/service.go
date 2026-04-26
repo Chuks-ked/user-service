@@ -210,6 +210,15 @@ func (s *Service) ChangePassword(ctx context.Context, id uuid.UUID, in domain.Ch
 	return s.users.UpdatePasswordHash(ctx, id, hash)
 }
 
+// Deactivate soft deletes the caller's own account.
+//
+// The row survives so that orders and audit records referencing the user keep
+// resolving, and because the unique email index covers only live rows, the
+// address is released — the same person can register again later.
+func (s *Service) Deactivate(ctx context.Context, id uuid.UUID) error {
+	return s.users.SoftDelete(ctx, id)
+}
+
 // normaliseOptional trims an optional string and collapses an empty result to
 // nil, so that "" and absent mean the same thing in storage.
 func normaliseOptional(value *string) *string {
