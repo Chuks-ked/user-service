@@ -8,6 +8,7 @@ package user
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/google/uuid"
@@ -162,6 +163,51 @@ func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in domain.Upd
 	}
 
 	return s.users.UpdateProfile(ctx, id, in)
+}
+
+// ChangePassword replaces the caller's password.
+//
+// The current password is required even though the caller already holds a
+// valid token. An access token cannot be revoked before it expires, so if a
+// stolen one were enough to set a new password, the theft would escalate from
+// "an hour of access" to "the account, permanently" — and the real owner would
+// be locked out of their own recovery.
+func (s *Service) ChangePassword(ctx context.Context, id uuid.UUID, in domain.ChangePasswordInput) error {
+	found, err := s.users.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if err = s.hasher.Verify(found.PasswordHash, in.CurrentPassword); err != nil {
+		// Here it is safe to be specific. Unlike login, the caller has already
+		// proved who they are, so telling them the current password is wrong
+		// discloses nothing they do not already know — and saves them
+		// wondering whether it was the new password that was rejected.
+		if errors.Is(err, domain.ErrInvalidCredentials) {
+			return domain.ErrIncorrectPassword
+		}
+
+		return err
+	}
+
+	if in.NewPassword == in.CurrentPassword {
+		return domain.ErrPasswordUnchanged
+	}
+
+	if err = domain.ValidatePassword(in.NewPassword); err != nil {
+		return err
+	}
+
+	hash, err := s.hasher.Hash(in.NewPassword)
+	if err != nil {
+		return err
+	}
+
+	// Worth being honest about a gap here: tokens already issued stay valid
+	// until they expire, so changing a password does not sign other sessions
+	// out. Fixing that needs either a token version on the user or a
+	// revocation list keyed on the jti that tokens already carry.
+	return s.users.UpdatePasswordHash(ctx, id, hash)
 }
 
 // normaliseOptional trims an optional string and collapses an empty result to
