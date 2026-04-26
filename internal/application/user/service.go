@@ -10,6 +10,8 @@ import (
 	"context"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/Chuks-ked/user-service/internal/domain"
 	"github.com/Chuks-ked/user-service/internal/security"
 )
@@ -123,6 +125,43 @@ func (s *Service) Login(ctx context.Context, in domain.LoginInput) (domain.User,
 	}
 
 	return found, token, nil
+}
+
+// Profile returns the account behind an authenticated request.
+func (s *Service) Profile(ctx context.Context, id uuid.UUID) (domain.User, error) {
+	return s.users.GetByID(ctx, id)
+}
+
+// UpdateProfile applies a partial update to the caller's own account.
+//
+// There is no id parameter to choose a victim with: the caller can only ever
+// reach this for the id in their own verified token. Authorisation done by
+// making the wrong thing unrepresentable beats authorisation done by
+// remembering to check.
+func (s *Service) UpdateProfile(ctx context.Context, id uuid.UUID, in domain.UpdateProfileInput) (domain.User, error) {
+	if in.FirstName != nil {
+		trimmed := strings.TrimSpace(*in.FirstName)
+		if trimmed == "" {
+			return domain.User{}, domain.ErrValidation.WithMessage("First name cannot be blank")
+		}
+
+		in.FirstName = &trimmed
+	}
+
+	if in.LastName != nil {
+		trimmed := strings.TrimSpace(*in.LastName)
+		if trimmed == "" {
+			return domain.User{}, domain.ErrValidation.WithMessage("Last name cannot be blank")
+		}
+
+		in.LastName = &trimmed
+	}
+
+	if in.Phone != nil {
+		in.Phone = normaliseOptional(in.Phone)
+	}
+
+	return s.users.UpdateProfile(ctx, id, in)
 }
 
 // normaliseOptional trims an optional string and collapses an empty result to
