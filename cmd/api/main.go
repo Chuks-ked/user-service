@@ -96,6 +96,11 @@ func run() error {
 			Users:    handler.NewUserHandler(userService),
 			Health:   handler.NewHealthHandler(pool),
 			Verifier: tokens,
+
+			RequestTimeout:         cfg.RequestTimeout,
+			CORSAllowedOrigins:     cfg.CORSAllowedOrigins,
+			AuthRateLimitPerMinute: cfg.AuthRateLimitPerMinute,
+			AuthRateLimitBurst:     cfg.AuthRateLimitBurst,
 		}),
 	}
 

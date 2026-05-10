@@ -8,6 +8,7 @@ package router
 import (
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -28,6 +29,15 @@ type Dependencies struct {
 
 	// Verifier gates every protected route.
 	Verifier security.TokenVerifier
+
+	// RequestTimeout bounds a single request. Zero disables the bound.
+	RequestTimeout time.Duration
+	// CORSAllowedOrigins is the exact list of origins allowed to call this API
+	// from a browser. Empty means none.
+	CORSAllowedOrigins []string
+
+	AuthRateLimitPerMinute int
+	AuthRateLimitBurst     int
 }
 
 // Probe paths sit outside /api/v1 on purpose. They are operational endpoints
@@ -53,6 +63,8 @@ func New(deps Dependencies) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RequestLogger(deps.Logger, pathLiveness, pathReadiness))
 	r.Use(middleware.Recoverer(deps.Logger))
+	r.Use(middleware.CORS(deps.CORSAllowedOrigins))
+	r.Use(middleware.Timeout(deps.RequestTimeout))
 
 	r.NotFound(handler.NotFound)
 	r.MethodNotAllowed(handler.MethodNotAllowed)
@@ -65,6 +77,11 @@ func New(deps Dependencies) http.Handler {
 		// nowhere else, so the attack surface is one short list rather than
 		// something to be reconstructed by reading every handler.
 		r.Route("/auth", func(r chi.Router) {
+			// Throttled, and only here. These are the two endpoints reachable
+			// without a token, so they are the two that a credential-stuffing
+			// or mass-signup script would aim at.
+			r.Use(middleware.RateLimit(deps.AuthRateLimitPerMinute, deps.AuthRateLimitBurst))
+
 			r.Post("/register", deps.Auth.Register)
 			r.Post("/login", deps.Auth.Login)
 		})

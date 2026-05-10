@@ -31,6 +31,11 @@ type Config struct {
 	// quarter of a second per hash would dominate the run.
 	BcryptCost int `env:"BCRYPT_COST" envDefault:"12"`
 
+	// Auth endpoint throttling. Generous enough that a person fumbling their
+	// password is never blocked, tight enough that a script is.
+	AuthRateLimitPerMinute int `env:"AUTH_RATE_LIMIT_PER_MINUTE" envDefault:"20"`
+	AuthRateLimitBurst     int `env:"AUTH_RATE_LIMIT_BURST" envDefault:"5"`
+
 	DB  Database `envPrefix:"DB_"`
 	JWT JWT      `envPrefix:"JWT_"`
 }
