@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Chuks-ked/user-service/internal/adapter/http/handler"
 	"github.com/Chuks-ked/user-service/internal/adapter/http/middleware"
@@ -75,6 +76,20 @@ func run() error {
 
 	server := &http.Server{
 		Addr: cfg.Addr(),
+
+		// http.Server has no timeouts by default, which means a client can
+		// open a connection, dribble out a request header a byte at a time and
+		// hold a goroutine indefinitely. A few hundred of those exhausts the
+		// server without a single valid request arriving — the Slowloris
+		// attack, and what gosec's G112 flags.
+		//
+		// ReadHeaderTimeout closes that specific hole; the rest bound slow
+		// bodies, slow readers and idle keep-alives.
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+
 		Handler: router.New(router.Dependencies{
 			Logger:   logger,
 			Auth:     handler.NewAuthHandler(userService),
