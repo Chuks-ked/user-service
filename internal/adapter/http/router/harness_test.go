@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -193,13 +194,20 @@ func (r *inMemUserRepo) SoftDelete(_ context.Context, id uuid.UUID) error {
 	return nil
 }
 
-func (r *inMemUserRepo) ExistsByEmail(_ context.Context, email domain.Email) (bool, error) {
-	_, err := r.GetByEmail(context.Background(), email)
-	if err != nil {
-		return false, nil
-	}
+func (r *inMemUserRepo) ExistsByEmail(ctx context.Context, email domain.Email) (bool, error) {
+	_, err := r.GetByEmail(ctx, email)
 
-	return true, nil
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, domain.ErrUserNotFound):
+		return false, nil
+	default:
+		// Anything other than not-found is a real failure and must not be
+		// reported as "no such account" — that would turn an outage into a
+		// duplicate registration.
+		return false, err
+	}
 }
 
 // stubPinger stands in for the connection pool behind the readiness probe.
