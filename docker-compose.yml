@@ -22,5 +22,35 @@ services:
       timeout: 3s
       retries: 10
 
+  api:
+    build: .
+    container_name: user-api
+    ports:
+      - "8081:8081"
+    environment:
+      APP_ENV: development
+      HTTP_PORT: 8081
+      LOG_LEVEL: debug
+      # "postgres" is the compose service name, which doubles as its hostname
+      # on the default network — and the port is 5432 here, the container's own
+      # port, not the 5433 published to the host.
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: user_service
+      DB_PASSWORD: secret
+      DB_NAME: user_service
+      DB_SSLMODE: disable
+      # Development only. APP_ENV=production refuses a secret that looks like
+      # an example, which is exactly what this is.
+      JWT_SECRET: change-me-this-is-not-a-real-secret-at-all
+      JWT_EXPIRY_MINUTES: 60
+      CORS_ALLOWED_ORIGINS: http://localhost:3000
+    depends_on:
+      postgres:
+        # service_healthy, not the bare short form: the API pings the database
+        # at startup and exits if it cannot reach it, so starting before
+        # Postgres is ready would just crash-loop.
+        condition: service_healthy
+
 volumes:
   postgres-data:

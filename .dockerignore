@@ -1,0 +1,24 @@
+# Everything here would either bloat the build context or leak into the image.
+.git
+.github
+.idea
+.vscode
+.DS_Store
+
+bin/
+*.test
+coverage.out
+coverage.html
+
+# Secrets must never reach the build context. Anything copied in is
+# recoverable from the image layers even if a later step deletes it — and this
+# service's .env holds the JWT signing key, which is enough on its own to mint
+# a token for any account.
+.env
+.env.local
+
+Dockerfile
+.dockerignore
+docker-compose.yml
+README.md
+docs/
