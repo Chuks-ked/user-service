@@ -3,7 +3,7 @@ MAIN_PKG    := ./cmd/api
 MIGRATE_DIR := migrations
 DB_URL      ?= postgres://user_service:secret@localhost:5433/user_service?sslmode=disable
 
-.PHONY: help build run test test-integration test-cover lint tidy db-up db-down db-logs \
+.PHONY: help build run test test-integration test-cover lint vulncheck tidy db-up db-down db-logs \
         migrate-up migrate-down migrate-create docker-build
 
 help: ## Show the available targets
@@ -28,6 +28,9 @@ test-cover: ## Run tests and open the coverage report
 
 lint: ## Run golangci-lint
 	golangci-lint run ./...
+
+vulncheck: ## Report vulnerabilities on code paths this binary reaches
+	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 tidy: ## Sync go.mod and go.sum
 	go mod tidy
