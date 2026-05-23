@@ -101,6 +101,7 @@ func run() error {
 			CORSAllowedOrigins:     cfg.CORSAllowedOrigins,
 			AuthRateLimitPerMinute: cfg.AuthRateLimitPerMinute,
 			AuthRateLimitBurst:     cfg.AuthRateLimitBurst,
+			EnableHSTS:             cfg.EnableHSTS(),
 		}),
 	}
 

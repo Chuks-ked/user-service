@@ -147,6 +147,14 @@ func (d Database) DSN() string {
 // environment. Used to pick human-readable log output over JSON.
 func (c Config) IsDevelopment() bool { return c.AppEnv == "development" }
 
+// EnableHSTS reports whether Strict-Transport-Security should be sent.
+//
+// Derived from the environment rather than exposed as its own knob. HSTS is
+// close to irreversible once a browser has seen it, so the failure mode of
+// somebody forgetting to set it in production is far milder than the failure
+// mode of it being on by accident against http://localhost.
+func (c Config) EnableHSTS() bool { return !c.IsDevelopment() }
+
 // Addr returns the TCP address the HTTP server should listen on.
 //
 // The default port is 8081 rather than 8080 so this service can run alongside

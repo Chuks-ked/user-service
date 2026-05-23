@@ -38,6 +38,10 @@ type Dependencies struct {
 
 	AuthRateLimitPerMinute int
 	AuthRateLimitBurst     int
+
+	// EnableHSTS should be true only where the service is genuinely served
+	// over TLS. See middleware.SecureHeaders for why it is not automatic.
+	EnableHSTS bool
 }
 
 // Probe paths sit outside /api/v1 on purpose. They are operational endpoints
@@ -61,6 +65,7 @@ func New(deps Dependencies) http.Handler {
 	// last and therefore records the 500 that Recoverer wrote. Swap the two
 	// and a panicking request is logged with the status it never sent.
 	r.Use(middleware.RequestID)
+	r.Use(middleware.SecureHeaders(deps.EnableHSTS))
 	r.Use(middleware.RequestLogger(deps.Logger, pathLiveness, pathReadiness))
 	r.Use(middleware.Recoverer(deps.Logger))
 	r.Use(middleware.CORS(deps.CORSAllowedOrigins))
