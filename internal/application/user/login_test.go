@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -217,4 +218,80 @@ func TestLoginPropagatesRepositoryFailures(t *testing.T) {
 	// starts resetting a password that was never wrong.
 	assert.NotErrorIs(t, err, domain.ErrInvalidCredentials)
 	assert.ErrorIs(t, err, domain.ErrInternal)
+}
+
+func TestLoginUpgradesAStaleHash(t *testing.T) {
+	account := storedUser("john@example.com", validPassword)
+
+	var written string
+
+	repo := &fakeUserRepo{
+		getByEmailFn: func(context.Context, domain.Email) (domain.User, error) {
+			return account, nil
+		},
+		updateHashFn: func(_ context.Context, _ uuid.UUID, hash string) error {
+			written = hash
+
+			return nil
+		},
+	}
+
+	// stale stands in for a raised work factor: the digest verifies, but it
+	// was produced at a cost the service no longer uses.
+	hasher := &fakeHasher{stale: true}
+
+	_, token, err := user.NewService(repo, hasher, &fakeIssuer{}).
+		Login(context.Background(), domain.LoginInput{
+			Email: "john@example.com", Password: validPassword,
+		})
+
+	require.NoError(t, err)
+	assert.NotEmpty(t, token.Value, "the login still succeeds")
+	assert.NotEmpty(t, written, "and the digest is rewritten at the current cost")
+}
+
+func TestLoginDoesNotRehashWhenTheCostIsCurrent(t *testing.T) {
+	account := storedUser("john@example.com", validPassword)
+
+	repo := &fakeUserRepo{
+		getByEmailFn: func(context.Context, domain.Email) (domain.User, error) {
+			return account, nil
+		},
+		updateHashFn: func(context.Context, uuid.UUID, string) error {
+			t.Fatal("a current digest must not be rewritten on every login")
+
+			return nil
+		},
+	}
+
+	_, _, err := user.NewService(repo, &fakeHasher{}, &fakeIssuer{}).
+		Login(context.Background(), domain.LoginInput{
+			Email: "john@example.com", Password: validPassword,
+		})
+
+	require.NoError(t, err)
+}
+
+func TestLoginSucceedsEvenIfTheRehashFails(t *testing.T) {
+	account := storedUser("john@example.com", validPassword)
+
+	repo := &fakeUserRepo{
+		getByEmailFn: func(context.Context, domain.Email) (domain.User, error) {
+			return account, nil
+		},
+		updateHashFn: func(context.Context, uuid.UUID, string) error {
+			return domain.ErrInternal
+		},
+	}
+
+	_, token, err := user.NewService(repo, &fakeHasher{stale: true}, &fakeIssuer{}).
+		Login(context.Background(), domain.LoginInput{
+			Email: "john@example.com", Password: validPassword,
+		})
+
+	// The user typed the right password and is entitled to their session.
+	// Refusing to sign them in because a background upgrade failed would turn
+	// a cost change into an outage.
+	require.NoError(t, err)
+	assert.NotEmpty(t, token.Value)
 }
