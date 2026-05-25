@@ -9,6 +9,7 @@ package user
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -120,6 +121,11 @@ func (s *Service) Login(ctx context.Context, in domain.LoginInput) (domain.User,
 		return domain.User{}, security.Token{}, err
 	}
 
+	// A successful login is the only moment this service ever holds a
+	// plaintext password for an existing account, so it is the only moment the
+	// digest can be upgraded.
+	s.rehashIfStale(ctx, found, in.Password)
+
 	token, err := s.tokens.Issue(found.ID, found.Email.String())
 	if err != nil {
 		return domain.User{}, security.Token{}, err
@@ -217,6 +223,40 @@ func (s *Service) ChangePassword(ctx context.Context, id uuid.UUID, in domain.Ch
 // address is released — the same person can register again later.
 func (s *Service) Deactivate(ctx context.Context, id uuid.UUID) error {
 	return s.users.SoftDelete(ctx, id)
+}
+
+// rehashIfStale rewrites a stored digest that was produced with a different
+// work factor than the one now configured.
+//
+// Two reasons, and the second is the one that is easy to miss. Raising the
+// cost protects nobody whose digest is never rewritten. And because
+// VerifyDummy burns work at the configured cost while an old digest burns work
+// at its own, a stale digest makes a real account verify measurably faster
+// than an unknown one — reopening the enumeration channel that VerifyDummy
+// exists to close.
+//
+// Failures here are logged and swallowed. The user typed the right password
+// and is entitled to their session; refusing to sign them in because a
+// background optimisation failed would turn a cost change into an outage.
+func (s *Service) rehashIfStale(ctx context.Context, found domain.User, password string) {
+	if !s.hasher.NeedsRehash(found.PasswordHash) {
+		return
+	}
+
+	upgraded, err := s.hasher.Hash(password)
+	if err != nil {
+		slog.ErrorContext(ctx, "rehash password on login", "error", err, "user_id", found.ID)
+
+		return
+	}
+
+	if err := s.users.UpdatePasswordHash(ctx, found.ID, upgraded); err != nil {
+		slog.ErrorContext(ctx, "store rehashed password", "error", err, "user_id", found.ID)
+
+		return
+	}
+
+	slog.InfoContext(ctx, "upgraded password hash to the current work factor", "user_id", found.ID)
 }
 
 // normaliseOptional trims an optional string and collapses an empty result to

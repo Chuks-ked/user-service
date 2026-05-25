@@ -110,6 +110,9 @@ type fakeHasher struct {
 
 	dummyCalls  int
 	verifyCalls int
+
+	// stale makes NeedsRehash report true, as a raised work factor would.
+	stale bool
 }
 
 var _ security.Hasher = (*fakeHasher)(nil)
@@ -148,6 +151,14 @@ func (f *fakeHasher) Verify(hash, password string) error {
 	}
 
 	return nil
+}
+
+// needsRehash lets a test drive the upgrade-on-login path.
+func (f *fakeHasher) NeedsRehash(string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.stale
 }
 
 func (f *fakeHasher) VerifyDummy(string) {
