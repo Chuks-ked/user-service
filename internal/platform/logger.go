@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"io"
 	"log/slog"
 	"os"
 	"strings"
@@ -8,11 +9,21 @@ import (
 	"github.com/Chuks-ked/user-service/internal/config"
 )
 
-// NewLogHandler builds the base slog handler for the process.
+// NewLogHandler builds the base slog handler for the process, writing to
+// stdout.
+func NewLogHandler(cfg config.Config) slog.Handler {
+	return NewLogHandlerTo(os.Stdout, cfg)
+}
+
+// NewLogHandlerTo builds the handler against an explicit writer.
+//
+// The seam exists so the redaction below can be tested. A control nobody can
+// observe failing is not a control, and this one is the last thing standing
+// between a careless log call and a password in a log aggregator.
 //
 // Development gets human-readable text; everything else gets JSON, because a
 // log aggregator can index structured fields and cannot index prose.
-func NewLogHandler(cfg config.Config) slog.Handler {
+func NewLogHandlerTo(w io.Writer, cfg config.Config) slog.Handler {
 	opts := &slog.HandlerOptions{
 		Level: parseLevel(cfg.LogLevel),
 		// ReplaceAttr is the last line of defence against a credential
@@ -23,10 +34,10 @@ func NewLogHandler(cfg config.Config) slog.Handler {
 	}
 
 	if cfg.IsDevelopment() {
-		return slog.NewTextHandler(os.Stdout, opts)
+		return slog.NewTextHandler(w, opts)
 	}
 
-	return slog.NewJSONHandler(os.Stdout, opts)
+	return slog.NewJSONHandler(w, opts)
 }
 
 // sensitiveKeys are attribute names whose values are replaced with a marker.
