@@ -1,0 +1,175 @@
+# User Service — worked examples
+#
+# Runnable with the VS Code REST Client extension, JetBrains HTTP Client, or
+# read as documentation. Every request below was executed against a running
+# instance; the responses are real, not invented.
+#
+# Start the service first:
+#   make db-up && make migrate-up && make run
+
+@host = http://localhost:8081
+@api = {{host}}/api/v1
+
+### Liveness — checks the process only, never the database.
+GET {{host}}/healthz
+
+### Readiness — pings the database. 503 when it is unreachable.
+GET {{host}}/readyz
+
+### ---------------------------------------------------------------------------
+### Registration
+### ---------------------------------------------------------------------------
+
+### Register. Answers 201 with the account and NO token: registering proves an
+### account exists, not that this browser belongs to that person.
+# @name register
+POST {{api}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "John.Doe@Example.com",
+  "password": "correct horse battery staple 4",
+  "first_name": "John",
+  "last_name": "Doe",
+  "phone": "+2348000000000"
+}
+
+### The address comes back normalised — "john.doe@example.com". Registering the
+### same address in any casing is a 409 EMAIL_ALREADY_EXISTS.
+POST {{api}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "JOHN.DOE@EXAMPLE.COM",
+  "password": "correct horse battery staple 4",
+  "first_name": "Imposter",
+  "last_name": "Person"
+}
+
+### A weak password is refused with WEAK_PASSWORD and a message naming the rule.
+POST {{api}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "weak@example.com",
+  "password": "password123",
+  "first_name": "Weak",
+  "last_name": "Password"
+}
+
+### An unknown field is rejected rather than ignored, so a client trying to
+### grant itself something is told the field does not exist.
+POST {{api}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "sneaky@example.com",
+  "password": "correct horse battery staple 4",
+  "first_name": "S",
+  "last_name": "N",
+  "is_admin": true
+}
+
+### ---------------------------------------------------------------------------
+### Login
+### ---------------------------------------------------------------------------
+
+### Login. Any casing or surrounding whitespace resolves to the same account.
+# @name login
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "  JOHN.DOE@example.com  ",
+  "password": "correct horse battery staple 4"
+}
+
+@token = {{login.response.body.access_token}}
+
+### Wrong password. Note the response is byte-identical to the one below for an
+### address that has no account — that is deliberate, and so is the fact that
+### both take the same amount of time.
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "john.doe@example.com",
+  "password": "not the right password"
+}
+
+### Unknown address. Same 401, same INVALID_CREDENTIALS, same body.
+POST {{api}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "nobody-at-all@example.com",
+  "password": "not the right password"
+}
+
+### ---------------------------------------------------------------------------
+### Profile — every route below takes its user id from the token
+### ---------------------------------------------------------------------------
+
+### Own profile.
+GET {{api}}/users/me
+Authorization: Bearer {{token}}
+
+### Without a token: 401 with WWW-Authenticate.
+GET {{api}}/users/me
+
+### Partial update. Fields left out are untouched, not blanked.
+PUT {{api}}/users/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "first_name": "Johnny"
+}
+
+### There is no email field on this endpoint, so this is rejected. Changing a
+### sign-in address is account recovery, not a profile edit.
+PUT {{api}}/users/me
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "email": "attacker@example.com"
+}
+
+### Change password. 204, no body. The current password is required even though
+### the caller is authenticated, so a stolen token alone cannot take the account.
+PATCH {{api}}/users/me/password
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "current_password": "correct horse battery staple 4",
+  "new_password": "an entirely different passphrase 7"
+}
+
+### Wrong current password: 401 INCORRECT_PASSWORD. Specific here, unlike at
+### login, because the caller has already proved who they are.
+PATCH {{api}}/users/me/password
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "current_password": "wrong",
+  "new_password": "an entirely different passphrase 7"
+}
+
+### Deactivate. Soft delete: the row survives so referencing records resolve,
+### and the address is released for re-registration.
+DELETE {{api}}/users/me
+Authorization: Bearer {{token}}
+
+### ---------------------------------------------------------------------------
+### Public lookup
+### ---------------------------------------------------------------------------
+
+### Reachable without a token, so it returns a display name and nothing else —
+### no email, no phone, no account status. Replace the id with a real one.
+GET {{api}}/users/00000000-0000-0000-0000-000000000000
+
+### A malformed id is a 400, not a 500. A typo in a URL is the client's mistake.
+GET {{api}}/users/not-a-uuid
