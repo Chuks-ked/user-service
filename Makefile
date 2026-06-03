@@ -4,7 +4,7 @@ MIGRATE_DIR := migrations
 DB_URL      ?= postgres://user_service:secret@localhost:5433/user_service?sslmode=disable
 
 .PHONY: help build run test test-integration test-cover lint vulncheck tidy db-up db-down db-logs \
-        migrate-up migrate-down migrate-create docker-build
+        migrate-up migrate-down migrate-create docker-build docker-run
 
 help: ## Show the available targets
 	@grep -hE '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sort | \
@@ -56,3 +56,11 @@ migrate-create: ## Create a migration pair, e.g. make migrate-create name=add_ro
 
 docker-build: ## Build the production container image
 	docker build -t $(BINARY):local .
+
+docker-run: ## Run the built image against the local Postgres
+	docker run --rm -p 8081:8081 \
+		-e APP_ENV=development \
+		-e DB_HOST=host.docker.internal -e DB_PORT=5433 \
+		-e DB_USER=user_service -e DB_PASSWORD=secret -e DB_NAME=user_service \
+		-e JWT_SECRET=a-local-development-signing-secret-value \
+		$(BINARY):local
