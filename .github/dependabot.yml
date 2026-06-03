@@ -1,0 +1,30 @@
+version: 2
+
+updates:
+  # Go dependencies. This service's tree includes bcrypt and golang-jwt, which
+  # are exactly the dependencies whose advisories matter most here — a
+  # vulnerability in either is a vulnerability in every service that trusts
+  # this one's tokens.
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # One PR for the routine churn, so patch bumps do not bury a real
+      # security update in a wall of notifications.
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
+
+  # The pinned action versions in the CI workflow rot silently otherwise.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
