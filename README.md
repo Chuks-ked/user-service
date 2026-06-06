@@ -296,6 +296,28 @@ make test                                                # the first four
 make db-up && make migrate-up && make test-integration   # all five
 ```
 
+Measured across every package, with the integration tests included:
+
+| Package                        | Functions covered |
+| ------------------------------ | ----------------- |
+| `internal/domain`              | 100%              |
+| `internal/security`            | 100%              |
+| `internal/application/user`    | 100%              |
+| `internal/adapter/http/handler`| 100%              |
+| `internal/adapter/storage`     | 100%              |
+| `internal/adapter/http/middleware` | 96%           |
+| `internal/config`              | 86%               |
+| `internal/platform`            | 60%               |
+
+**82% of statements overall.** `cmd/api` is uncovered: it is the composition
+root, and the only way to exercise it is to boot the process — which is what
+the smoke run against a real database and the container do instead.
+
+The router suite is the slow one, around a minute under `-race`, because it
+uses real bcrypt rather than a fake. That is deliberate: a token from one
+account failing to open another, or a password change actually rewiring the
+credential, only means anything with the real implementations in the loop.
+
 ---
 
 ## Known limitations
