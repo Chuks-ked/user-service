@@ -232,15 +232,38 @@ func testConfig() config.JWT {
 	}
 }
 
+// The hasher is built once for the whole package rather than per test.
+//
+// NewBcryptHasher computes a dummy digest at construction, so a fresh one per
+// test env was paying a full bcrypt on top of whatever the test actually did —
+// and under -race bcrypt is roughly eight times slower again. It is safe to
+// share: BcryptHasher holds only a cost and a precomputed digest, and is
+// documented as safe for concurrent use.
+var (
+	sharedHasherOnce sync.Once
+	sharedHasher     *security.BcryptHasher
+	sharedHasherErr  error
+)
+
+func testHasher(t *testing.T) *security.BcryptHasher {
+	t.Helper()
+
+	sharedHasherOnce.Do(func() {
+		// The minimum permitted cost. These tests exercise behaviour, not work
+		// factor, and the production cost would add minutes to the run.
+		sharedHasher, sharedHasherErr = security.NewBcryptHasher(security.MinBcryptCost)
+	})
+
+	require.NoError(t, sharedHasherErr)
+
+	return sharedHasher
+}
+
 func newTestEnv(t *testing.T, opts ...func(*router.Dependencies)) *testEnv {
 	t.Helper()
 
 	repo := newInMemUserRepo()
-
-	// The minimum permitted cost. These tests exercise behaviour, not work
-	// factor, and the production cost would add minutes to the run.
-	hasher, err := security.NewBcryptHasher(security.MinBcryptCost)
-	require.NoError(t, err)
+	hasher := testHasher(t)
 
 	tokens, err := security.NewJWTManager(testConfig())
 	require.NoError(t, err)
